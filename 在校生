@@ -1,0 +1,551 @@
+import streamlit as st
+import pandas as pd
+import matplotlib.pyplot as plt
+import plotly.express as px
+import plotly.graph_objects as go
+from datetime import datetime
+import io
+import numpy as np
+
+# 页面配置
+st.set_page_config(
+    page_title="高校在校生人数统计系统",
+    page_icon="🏫",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# 自定义CSS样式
+st.markdown("""
+<style>
+    .main-header {
+        font-size: 2.5rem;
+        color: #1E3A8A;
+        text-align: center;
+        margin-bottom: 1rem;
+    }
+    .sub-header {
+        font-size: 1.5rem;
+        color: #3B82F6;
+        margin-top: 1rem;
+        margin-bottom: 0.5rem;
+    }
+    .metric-card {
+        background-color: #F8FAFC;
+        padding: 1rem;
+        border-radius: 10px;
+        border-left: 4px solid #3B82F6;
+        margin-bottom: 1rem;
+    }
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 24px;
+    }
+    .stTabs [data-baseweb="tab"] {
+        height: 50px;
+        white-space: pre-wrap;
+        background-color: #F0F2F6;
+        border-radius: 4px 4px 0px 0px;
+        gap: 1px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# 标题
+st.markdown('<h1 class="main-header">🏫 高校在校生人数统计系统</h1>', unsafe_allow_html=True)
+st.markdown("---")
+
+# 初始化session state
+def init_session_state():
+    if 'departments' not in st.session_state:
+        # 示例专业数据
+        st.session_state.departments = {
+            "计算机科学": 4,
+            "软件工程": 4,
+            "临床医学": 5,
+            "建筑学": 5,
+            "法学": 4,
+            "工商管理": 4,
+            "英语语言文学": 4,
+            "机械工程": 4
+        }
+    
+    if 'enrollments' not in st.session_state:
+        # 示例招生数据
+        st.session_state.enrollments = [
+            {"year": 2020, "dept_name": "计算机科学", "num_students": 120, "study_years": 4},
+            {"year": 2021, "dept_name": "计算机科学", "num_students": 130, "study_years": 4},
+            {"year": 2022, "dept_name": "计算机科学", "num_students": 140, "study_years": 4},
+            {"year": 2023, "dept_name": "计算机科学", "num_students": 150, "study_years": 4},
+            {"year": 2024, "dept_name": "计算机科学", "num_students": 160, "study_years": 4},
+            {"year": 2020, "dept_name": "软件工程", "num_students": 100, "study_years": 4},
+            {"year": 2021, "dept_name": "软件工程", "num_students": 110, "study_years": 4},
+            {"year": 2022, "dept_name": "软件工程", "num_students": 120, "study_years": 4},
+            {"year": 2023, "dept_name": "软件工程", "num_students": 130, "study_years": 4},
+            {"year": 2024, "dept_name": "软件工程", "num_students": 140, "study_years": 4},
+            {"year": 2020, "dept_name": "临床医学", "num_students": 80, "study_years": 5},
+            {"year": 2021, "dept_name": "临床医学", "num_students": 85, "study_years": 5},
+            {"year": 2022, "dept_name": "临床医学", "num_students": 90, "study_years": 5},
+            {"year": 2023, "dept_name": "临床医学", "num_students": 95, "study_years": 5},
+            {"year": 2024, "dept_name": "临床医学", "num_students": 100, "study_years": 5},
+        ]
+    
+    if 'settings' not in st.session_state:
+        st.session_state.settings = {
+            "start_year": 2020,
+            "end_year": 2025,
+            "current_year": datetime.now().year
+        }
+
+# 初始化
+init_session_state()
+
+# 计算在校生人数的函数
+def calculate_students_in_year(target_year):
+    """计算指定年份的在校生人数"""
+    yearly_totals = {}
+    total = 0
+    
+    for record in st.session_state.enrollments:
+        enroll_year = record['year']
+        study_years = record['study_years']
+        
+        # 检查学生是否在目标年份在校
+        if enroll_year <= target_year < enroll_year + study_years:
+            dept = record['dept_name']
+            yearly_totals[dept] = yearly_totals.get(dept, 0) + record['num_students']
+            total += record['num_students']
+    
+    return {
+        "year": target_year,
+        "total": total,
+        "by_department": yearly_totals
+    }
+
+# 侧边栏 - 数据管理
+with st.sidebar:
+    st.markdown("### ⚙️ 系统设置")
+    
+    # 年份设置
+    current_year = datetime.now().year
+    start_year = st.number_input("起始年份", min_value=2000, max_value=current_year, value=2020)
+    end_year = st.number_input("结束年份", min_value=start_year, max_value=current_year+10, value=2025)
+    
+    st.session_state.settings["start_year"] = start_year
+    st.session_state.settings["end_year"] = end_year
+    
+    st.markdown("---")
+    st.markdown("### 📝 数据管理")
+    
+    # 专业管理
+    tab1, tab2 = st.tabs(["添加专业", "录入新生"])
+    
+    with tab1:
+        st.markdown("#### 添加新专业")
+        new_dept = st.text_input("专业名称")
+        new_years = st.number_input("学制（年）", min_value=1, max_value=10, value=4)
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("添加专业", use_container_width=True):
+                if new_dept and new_dept not in st.session_state.departments:
+                    st.session_state.departments[new_dept] = new_years
+                    st.success(f"✅ 已添加专业: {new_dept}")
+                    st.rerun()
+                elif new_dept in st.session_state.departments:
+                    st.error("❌ 专业已存在")
+        
+        with col2:
+            if st.button("重置专业", use_container_width=True, type="secondary"):
+                st.session_state.departments = {}
+                st.rerun()
+    
+    with tab2:
+        st.markdown("#### 录入新生数据")
+        enroll_year = st.number_input("入学年份", min_value=2000, max_value=current_year, value=current_year)
+        
+        if st.session_state.departments:
+            selected_dept = st.selectbox("选择专业", list(st.session_state.departments.keys()))
+            num_students = st.number_input("新生人数", min_value=0, value=100, step=10)
+            
+            col1, col2 = st.columns(2)
+            with col1:
+                if st.button("录入数据", use_container_width=True):
+                    # 检查是否已存在同年同专业记录
+                    exists = any(r['year'] == enroll_year and r['dept_name'] == selected_dept 
+                                for r in st.session_state.enrollments)
+                    
+                    if not exists:
+                        st.session_state.enrollments.append({
+                            'year': enroll_year,
+                            'dept_name': selected_dept,
+                            'num_students': num_students,
+                            'study_years': st.session_state.departments[selected_dept]
+                        })
+                        st.success(f"✅ 已录入 {enroll_year}年{selected_dept} {num_students}人")
+                        st.rerun()
+                    else:
+                        st.warning("⚠️ 该专业同年数据已存在，请修改现有记录")
+            
+            with col2:
+                if st.button("批量导入", use_container_width=True, type="secondary"):
+                    st.info("批量导入功能开发中...")
+        else:
+            st.warning("请先添加专业")
+    
+    st.markdown("---")
+    st.markdown("### 📊 快速统计")
+    
+    quick_year = st.number_input("查询年份", min_value=2000, max_value=current_year+10, value=current_year)
+    if st.button("快速计算", use_container_width=True):
+        result = calculate_students_in_year(quick_year)
+        st.metric(f"{quick_year}年在校生总数", f"{result['total']:,} 人")
+        st.metric("涉及专业数", len(result['by_department']))
+
+# 主内容区域
+tab_main, tab_visual, tab_data, tab_export = st.tabs(["📊 主要统计", "📈 数据可视化", "🗂️ 数据管理", "📤 数据导出"])
+
+with tab_main:
+    st.markdown("### 年度在校生统计")
+    
+    col1, col2, col3 = st.columns([2, 1, 1])
+    with col1:
+        target_year = st.slider(
+            "选择统计年份",
+            min_value=st.session_state.settings["start_year"],
+            max_value=st.session_state.settings["end_year"],
+            value=st.session_state.settings["current_year"],
+            key="target_year_slider"
+        )
+    
+    with col2:
+        st.metric("当前年份", target_year)
+    
+    with col3:
+        if st.button("重新计算", use_container_width=True):
+            st.rerun()
+    
+    # 计算并显示结果
+    if st.session_state.enrollments:
+        result = calculate_students_in_year(target_year)
+        
+        # 顶部指标卡
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+            st.metric("🏫 总在校生", f"{result['total']:,} 人")
+            st.markdown('</div>', unsafe_allow_html=True)
+        
+        with col2:
+            st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+            st.metric("🎓 涉及专业", f"{len(result['by_department'])} 个")
+            st.markdown('</div>', unsafe_allow_html=True)
+        
+        with col3:
+            avg_per_dept = result['total'] / max(1, len(result['by_department']))
+            st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+            st.metric("📐 专业平均人数", f"{avg_per_dept:,.0f} 人")
+            st.markdown('</div>', unsafe_allow_html=True)
+        
+        with col4:
+            st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+            st.metric("📅 统计年份", target_year)
+            st.markdown('</div>', unsafe_allow_html=True)
+        
+        # 专业详情
+        st.markdown("### 各专业在校生人数")
+        
+        if result['by_department']:
+            # 创建数据框
+            dept_df = pd.DataFrame([
+                {"专业名称": dept, "在校人数": count, "占比": f"{(count/result['total']*100):.1f}%"}
+                for dept, count in result['by_department'].items()
+            ]).sort_values("在校人数", ascending=False)
+            
+            # 显示表格
+            st.dataframe(dept_df, use_container_width=True, hide_index=True)
+            
+            # 专业人数条形图
+            fig = px.bar(dept_df, 
+                        x='专业名称', 
+                        y='在校人数',
+                        title=f"{target_year}年各专业在校生人数",
+                        color='在校人数',
+                        color_continuous_scale='Blues')
+            fig.update_layout(xaxis_tickangle=-45)
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.warning(f"{target_year}年没有在校生数据")
+    else:
+        st.info("请先在侧边栏录入新生数据")
+
+with tab_visual:
+    st.markdown("### 数据可视化分析")
+    
+    if st.session_state.enrollments:
+        # 计算多年数据
+        years = list(range(st.session_state.settings["start_year"], 
+                          st.session_state.settings["end_year"] + 1))
+        
+        yearly_data = []
+        dept_yearly_data = {}
+        
+        for year in years:
+            result = calculate_students_in_year(year)
+            yearly_data.append({
+                "年份": year,
+                "总人数": result["total"]
+            })
+            
+            # 各专业历年数据
+            for dept, count in result["by_department"].items():
+                if dept not in dept_yearly_data:
+                    dept_yearly_data[dept] = []
+                dept_yearly_data[dept].append(count)
+        
+        df_yearly = pd.DataFrame(yearly_data)
+        
+        # 创建多图表
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            # 总人数趋势图
+            fig1 = px.line(df_yearly, x='年份', y='总人数',
+                          title='在校生总人数趋势',
+                          markers=True,
+                          line_shape='spline')
+            fig1.update_traces(line=dict(width=3))
+            fig1.update_layout(yaxis_title="在校生人数")
+            st.plotly_chart(fig1, use_container_width=True)
+        
+        with col2:
+            # 总人数柱状图
+            fig2 = px.bar(df_yearly, x='年份', y='总人数',
+                         title='在校生总人数年度分布',
+                         color='总人数',
+                         color_continuous_scale='Viridis')
+            st.plotly_chart(fig2, use_container_width=True)
+        
+        # 各专业历年对比（前5个专业）
+        top_depts = list(dept_yearly_data.keys())[:5]
+        if top_depts:
+            dept_comparison = pd.DataFrame({
+                "年份": years * len(top_depts),
+                "在校人数": [count for dept in top_depts for count in dept_yearly_data[dept]],
+                "专业": [dept for dept in top_depts for _ in years]
+            })
+            
+            fig3 = px.line(dept_comparison, x='年份', y='在校人数', color='专业',
+                          title='主要专业在校生人数对比',
+                          markers=True,
+                          line_shape='spline')
+            fig3.update_layout(yaxis_title="在校生人数")
+            st.plotly_chart(fig3, use_container_width=True)
+        
+        # 饼图 - 最新年份专业分布
+        latest_result = calculate_students_in_year(years[-1])
+        if latest_result['by_department']:
+            pie_df = pd.DataFrame([
+                {"专业": dept, "人数": count}
+                for dept, count in latest_result['by_department'].items()
+            ])
+            
+            fig4 = px.pie(pie_df, values='人数', names='专业',
+                         title=f'{years[-1]}年各专业在校生比例',
+                         hole=0.3)
+            st.plotly_chart(fig4, use_container_width=True)
+    else:
+        st.info("请先录入数据以生成可视化图表")
+
+with tab_data:
+    st.markdown("### 数据管理")
+    
+    col1, col2 = st.columns([3, 2])
+    
+    with col1:
+        st.markdown("#### 📚 专业信息")
+        if st.session_state.departments:
+            dept_data = []
+            for dept, years in st.session_state.departments.items():
+                # 计算该专业的总招生人数
+                total_enrolled = sum(r['num_students'] for r in st.session_state.enrollments 
+                                    if r['dept_name'] == dept)
+                dept_data.append({
+                    "专业名称": dept,
+                    "学制(年)": years,
+                    "累计招生": total_enrolled,
+                    "招生年份数": len(set(r['year'] for r in st.session_state.enrollments 
+                                       if r['dept_name'] == dept))
+                })
+            
+            dept_df = pd.DataFrame(dept_data)
+            st.dataframe(dept_df, use_container_width=True, hide_index=True)
+        else:
+            st.info("暂无专业数据")
+    
+    with col2:
+        st.markdown("#### ⚠️ 危险操作")
+        st.warning("以下操作会清空数据，请谨慎操作！")
+        
+        if st.button("清空所有数据", type="secondary", use_container_width=True):
+            st.session_state.departments = {}
+            st.session_state.enrollments = []
+            st.rerun()
+        
+        st.markdown("---")
+        st.markdown("#### 📋 数据统计")
+        
+        if st.session_state.enrollments:
+            total_records = len(st.session_state.enrollments)
+            total_students = sum(r['num_students'] for r in st.session_state.enrollments)
+            years_covered = len(set(r['year'] for r in st.session_state.enrollments))
+            
+            st.metric("招生记录数", total_records)
+            st.metric("累计招生人数", f"{total_students:,}")
+            st.metric("覆盖年份数", years_covered)
+    
+    st.markdown("#### 📝 详细招生记录")
+    if st.session_state.enrollments:
+        # 转换为DataFrame并排序
+        enroll_df = pd.DataFrame(st.session_state.enrollments)
+        enroll_df = enroll_df.sort_values(['year', 'dept_name'], ascending=[False, True])
+        enroll_df = enroll_df.rename(columns={
+            'year': '入学年份',
+            'dept_name': '专业名称',
+            'num_students': '招生人数',
+            'study_years': '学制(年)'
+        })
+        
+        # 添加毕业年份列
+        enroll_df['毕业年份'] = enroll_df['入学年份'] + enroll_df['学制(年)']
+        
+        st.dataframe(enroll_df, use_container_width=True, hide_index=True)
+    else:
+        st.info("暂无招生记录")
+
+with tab_export:
+    st.markdown("### 数据导出")
+    
+    if not st.session_state.enrollments:
+        st.warning("暂无数据可导出")
+        st.stop()
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.markdown("#### 📅 年度报告导出")
+        
+        # 生成年度报告数据
+        years = list(range(st.session_state.settings["start_year"], 
+                          st.session_state.settings["end_year"] + 1))
+        
+        report_data = []
+        for year in years:
+            result = calculate_students_in_year(year)
+            row = {"年份": year, "总人数": result["total"]}
+            
+            # 添加各专业人数
+            for dept in st.session_state.departments.keys():
+                row[dept] = result["by_department"].get(dept, 0)
+            
+            report_data.append(row)
+        
+        report_df = pd.DataFrame(report_data)
+        
+        # 显示预览
+        st.markdown("**年度报告预览:**")
+        st.dataframe(report_df, use_container_width=True, hide_index=True)
+        
+        # 导出按钮
+        buffer = io.BytesIO()
+        with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
+            report_df.to_excel(writer, sheet_name='年度报告', index=False)
+            
+            # 添加详细数据表
+            enroll_df = pd.DataFrame(st.session_state.enrollments)
+            enroll_df.to_excel(writer, sheet_name='详细数据', index=False)
+            
+            # 添加专业信息表
+            dept_df = pd.DataFrame([
+                {"专业名称": dept, "学制(年)": years}
+                for dept, years in st.session_state.departments.items()
+            ])
+            dept_df.to_excel(writer, sheet_name='专业信息', index=False)
+        
+        st.download_button(
+            label="📥 下载Excel报告",
+            data=buffer.getvalue(),
+            file_name=f"在校生统计报告_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
+    
+    with col2:
+        st.markdown("#### 📊 图表导出")
+        
+        # 生成可视化图表
+        if st.session_state.enrollments:
+            # 创建汇总图表
+            years = list(range(st.session_state.settings["start_year"], 
+                              st.session_state.settings["end_year"] + 1))
+            
+            yearly_data = []
+            for year in years:
+                result = calculate_students_in_year(year)
+                yearly_data.append({"年份": year, "总人数": result["total"]})
+            
+            summary_df = pd.DataFrame(yearly_data)
+            
+            # 创建图表
+            fig = go.Figure()
+            fig.add_trace(go.Bar(
+                x=summary_df['年份'],
+                y=summary_df['总人数'],
+                name='在校生人数',
+                marker_color='royalblue'
+            ))
+            fig.add_trace(go.Scatter(
+                x=summary_df['年份'],
+                y=summary_df['总人数'],
+                name='趋势线',
+                mode='lines+markers',
+                line=dict(color='firebrick', width=3)
+            ))
+            
+            fig.update_layout(
+                title='在校生人数统计图表',
+                xaxis_title='年份',
+                yaxis_title='在校生人数',
+                hovermode='x unified'
+            )
+            
+            # 显示图表
+            st.plotly_chart(fig, use_container_width=True)
+            
+            # 导出图表为图片
+            st.info("图表可右键保存为图片")
+        
+        st.markdown("---")
+        st.markdown("#### 📝 原始数据导出")
+        
+        # CSV导出
+        enroll_df = pd.DataFrame(st.session_state.enrollments)
+        csv_data = enroll_df.to_csv(index=False).encode('utf-8')
+        
+        st.download_button(
+            label="📄 下载CSV数据",
+            data=csv_data,
+            file_name="enrollment_data.csv",
+            mime="text/csv",
+            use_container_width=True
+        )
+
+# 页脚
+st.markdown("---")
+st.markdown("""
+<div style="text-align: center; color: #666; font-size: 0.9rem;">
+    <p>🏫 高校在校生人数统计系统 | 支持不同学制专业统计 | 数据可视化分析</p>
+    <p>© 2024 教育管理系统 | 最后更新: 2024-12-29</p>
+</div>
+""", unsafe_allow_html=True)
